@@ -1,0 +1,23 @@
+[project]
+name = "dm-experiments"
+version = "0.1.0"
+description = "Experiments on diffusion models for heavy-tailed distributions"
+requires-python = ">=3.10"
+dependencies = [
+    "torch",
+    "numpy",
+    "matplotlib",
+    "pyyaml",
+    "tqdm",
+    "gendynamics @ git+https://github.com/Diffusion-Research-Lab/gendynamics.git",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]

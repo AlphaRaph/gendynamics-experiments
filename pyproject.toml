@@ -1,5 +1,5 @@
 [project]
-name = "dm-experiments"
+name = "gendynamics-experiments"
 version = "0.1.0"
 description = "Experiments on diffusion models for heavy-tailed distributions"
 requires-python = ">=3.10"

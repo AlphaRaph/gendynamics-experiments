@@ -23,6 +23,7 @@ def plot(input_file, output_file):
     n_samples_list = []
     dists = []
     kls = []
+    tces = []
 
     # Read CSV line by line
     with open(input_file, "r") as f:
@@ -35,10 +36,11 @@ def plot(input_file, output_file):
                 continue
             try:
                 parts = line.split(",")
-                if len(parts) == 3:
+                if len(parts) >= 4:
                     n_samples_list.append(float(parts[0]))
                     dists.append(float(parts[1]))
                     kls.append(float(parts[2]))
+                    tces.append(float(parts[3]))
             except ValueError:
                 # Ignore malformed lines if the script crashed mid-write
                 continue
@@ -48,7 +50,7 @@ def plot(input_file, output_file):
         return
 
     # --- Plot and save figure ---
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6))
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(20, 6))
     
     # 1st plot: Wasserstein distance
     ax1.plot(
@@ -88,6 +90,25 @@ def plot(input_file, output_file):
     )
     ax2.grid(True, linestyle="--", alpha=0.6)
 
+    # 3rd plot: TCE
+    ax3.plot(
+        n_samples_list,
+        tces,
+        marker="^",
+        linestyle="-",
+        color="seagreen",
+        linewidth=2,
+        markersize=6,
+    )
+    ax3.set_xlabel("$n_{samples}$", fontsize=11)
+    ax3.set_ylabel("Tail Coverage Error (TCE)", fontsize=11)
+    ax3.set_title(
+        "TCE vs. $n_{samples}$",
+        fontsize=12,
+        fontweight="bold",
+    )
+    ax3.grid(True, linestyle="--", alpha=0.6)
+
     plt.tight_layout()
     plt.savefig(output_file, dpi=300)
     plt.close(fig)
@@ -109,6 +130,8 @@ if __name__ == "__main__":
     parser.add_argument("--step", type=int, default=5000, help="Step between two n_samples")
     parser.add_argument("--plot-kl", action="store_true",
                         help="Save KL divergence histogram plots for each n_samples in results/KL_plots")
+    parser.add_argument("--plot-tce", action="store_true",
+                        help="Save TCE curve plots for each n_samples in results/TCE_plots")
     args = parser.parse_args()
 
     results_dir = Path("results")
@@ -116,6 +139,9 @@ if __name__ == "__main__":
     kl_plots_dir = results_dir / "KL_plots"
     if args.plot_kl:
         kl_plots_dir.mkdir(parents=True, exist_ok=True)
+    tce_plots_dir = results_dir / "TCE_plots"
+    if args.plot_tce:
+        tce_plots_dir.mkdir(parents=True, exist_ok=True)
 
     # --- SAVE FILE AND RESUME HANDLING ---
     results_file = results_dir / args.file
@@ -139,7 +165,7 @@ if __name__ == "__main__":
     else:
         # Create file and write header if it does not exist
         with open(results_file, "w") as f:
-            f.write("n_samples,wasserstein_dist,kl_div\n")
+            f.write("n_samples,wasserstein_dist,kl_div,tce\n")
         print(f"[INFO] Creating new save file: {results_file}")
 
 
@@ -198,12 +224,19 @@ if __name__ == "__main__":
             plot=args.plot_kl,
             output_file=kl_plot_file,
         )
-        print(f"[INFO] Eval {model.__name__} | Wasserstein-dist={w_dist:.2e} | KL-div={kl_div:.4f}")
+        tce_plot_file = tce_plots_dir / f"tce_n_samples_{n_samples}.pdf"
+        tce = utils.TCE(
+            x_ref.detach().cpu().numpy(),
+            x_gen.detach().cpu().numpy(),
+            plot=args.plot_tce,
+            output_file=tce_plot_file,
+        )
+        print(f"[INFO] Eval {model.__name__} | Wasserstein-dist={w_dist:.2e} | KL-div={kl_div:.4f} | TCE={tce:.4f}")
 
 
         # --- IMMEDIATE APPEND SAVE ---
         with open(results_file, "a") as f:
-            f.write(f"{n_samples},{w_dist},{kl_div}\n")
+            f.write(f"{n_samples},{w_dist},{kl_div},{tce}\n")
         print(f"[INFO] Data saved to {results_file}")
 
         del net, generator, x_train, x_ref, x_gen

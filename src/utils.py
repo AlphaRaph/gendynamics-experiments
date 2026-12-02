@@ -1,9 +1,12 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import scipy.stats
+import torch
+import gendynamics.metrics
 
-
-def KL_divergence(x_ref : np.array, x_gen : np.array, bins : int, plot = False, output_file = "kl_plot.pdf") :
+def KL_divergence(x_ref : np.array, x_gen : np.array, bins : int, plot = False, 
+                  output_file = "kl_plot.pdf") -> float:
+    """Compute the Kullback Leibler divergence between reference and generated samples."""
     epsilon = 1e-12
     assert(x_ref.shape[1] == x_gen.shape[1])
     dim = x_ref.shape[1]
@@ -116,6 +119,42 @@ def KL_divergence(x_ref : np.array, x_gen : np.array, bins : int, plot = False, 
 
 
     return KL
+
+
+def TCE(x_ref: np.array, x_gen: np.array, plot: bool = False, output_file: str = "tce_plot.pdf") -> float:
+    """Compute the Tail Coverage Error (TCE) between reference and generated samples."""
+    assert x_ref.shape[1] == x_gen.shape[1]
+    tce = float(gendynamics.metrics.tail_coverage_error(x_ref, x_gen))
+
+    n = min(len(x_ref), len(x_gen))
+    probs = gendynamics.metrics._default_tail_probs(n, device="cpu", dtype=torch.float64)
+    cache = gendynamics.metrics.tail_coverage_reference(x_ref, probs, tail="upper")
+
+    if any(torch.any(ref_mass == 0) for _, ref_mass in cache):
+        print("[WARNING] ref_mass = 0 in tail for some quantile/feature.")
+
+    if plot:
+        curve = gendynamics.metrics.tail_coverage_curve(
+            x_gen, cache, mode="log", reduction="features", tail="upper"
+        )
+        probs_np = probs.cpu().numpy()
+        curve_np = curve.cpu().numpy()
+
+        fig, ax = plt.subplots(figsize=(7, 5))
+        ax.plot(probs_np, curve_np, marker="o", linestyle="-", color="seagreen", linewidth=2, markersize=6)
+        ax.set_xscale("log")
+        ax.invert_xaxis()
+        ax.set_xlabel("Exceedance probability $p = 1 - q$ (log scale)")
+        ax.set_ylabel("Coordinate TCE $C(q)$")
+        ax.set_title(f"TCE curve (mean = {tce:.4f})")
+        ax.grid(True, which="both", linestyle="--", alpha=0.6)
+        plt.tight_layout()
+        plt.savefig(output_file, dpi=300)
+        plt.close(fig)
+
+        print(f"[INFO] TCE plot saved to {output_file}")
+
+    return tce
 
 
 

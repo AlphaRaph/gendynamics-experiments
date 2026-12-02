@@ -12,6 +12,7 @@ from gendynamics.datasets import fetch_synthetic_data
 from gendynamics.metrics import sliced_wasserstein
 from gendynamics.nn import MLPModel
 from gendynamics.training import train
+import utils
 import gc  # Garbage collector to avoid saturating memory
 
 torch.set_num_threads(2)  # Limit threads to prevent the computer from freezing
@@ -21,6 +22,7 @@ def plot(input_file, output_file):
     """Reads results from input_file CSV and creates a PDF plot."""
     n_samples_list = []
     dists = []
+    kls = []
 
     # Read CSV line by line
     with open(input_file, "r") as f:
@@ -33,9 +35,10 @@ def plot(input_file, output_file):
                 continue
             try:
                 parts = line.split(",")
-                if len(parts) == 2:
+                if len(parts) == 3:
                     n_samples_list.append(float(parts[0]))
                     dists.append(float(parts[1]))
+                    kls.append(float(parts[2]))
             except ValueError:
                 # Ignore malformed lines if the script crashed mid-write
                 continue
@@ -45,7 +48,7 @@ def plot(input_file, output_file):
         return
 
     # --- Plot and save figure ---
-    fig, ax1 = plt.subplots(figsize=(8, 7))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6))
     
     # 1st plot: Wasserstein distance
     ax1.plot(
@@ -58,14 +61,32 @@ def plot(input_file, output_file):
         markersize=6,
     )
     ax1.set_xlabel("$n_{samples}$", fontsize=11)
-    ax1.set_ylabel("Distance de Wasserstein", fontsize=11)
+    ax1.set_ylabel("Wasserstein distance", fontsize=11)
     ax1.set_title(
-        "Évolution de la distance de Wasserstein en fonction"
-        " de $n_{samples}$",
+        "Wasserstein distance vs. $n_{samples}$",
         fontsize=12,
         fontweight="bold",
     )
     ax1.grid(True, linestyle="--", alpha=0.6)
+
+    # 2nd plot: KL divergence
+    ax2.plot(
+        n_samples_list,
+        kls,
+        marker="s",
+        linestyle="-",
+        color="crimson",
+        linewidth=2,
+        markersize=6,
+    )
+    ax2.set_xlabel("$n_{samples}$", fontsize=11)
+    ax2.set_ylabel("KL divergence", fontsize=11)
+    ax2.set_title(
+        "KL divergence vs. $n_{samples}$",
+        fontsize=12,
+        fontweight="bold",
+    )
+    ax2.grid(True, linestyle="--", alpha=0.6)
 
     plt.tight_layout()
     plt.savefig(output_file, dpi=300)
@@ -86,10 +107,15 @@ if __name__ == "__main__":
     parser.add_argument("--start", type=int, default=5000, help="First n_samples")
     parser.add_argument("--stop", type=int, default=50000, help="Last n_samples")
     parser.add_argument("--step", type=int, default=5000, help="Step between two n_samples")
+    parser.add_argument("--plot-kl", action="store_true",
+                        help="Save KL divergence histogram plots for each n_samples in results/KL_plots")
     args = parser.parse_args()
 
     results_dir = Path("results")
     results_dir.mkdir(parents=True, exist_ok=True)
+    kl_plots_dir = results_dir / "KL_plots"
+    if args.plot_kl:
+        kl_plots_dir.mkdir(parents=True, exist_ok=True)
 
     # --- SAVE FILE AND RESUME HANDLING ---
     results_file = results_dir / args.file
@@ -113,7 +139,7 @@ if __name__ == "__main__":
     else:
         # Create file and write header if it does not exist
         with open(results_file, "w") as f:
-            f.write("n_samples,wasserstein_dist\n")
+            f.write("n_samples,wasserstein_dist,kl_div\n")
         print(f"[INFO] Creating new save file: {results_file}")
 
 
@@ -157,25 +183,27 @@ if __name__ == "__main__":
         print(f"[INFO] Train {model.__name__} | dataset={data}"
               f" | epochs={n_epochs} | batch_size={batch_size} | lr={lr:.1e}")
 
-        print("Creation of the net and the generator...")
         net = MLPModel(input_dim=dim, width=width, depth=depth).to(device=device, dtype=fdtype)  # MLP neural network
         generator = model(net=net, dim=dim, fdtype=fdtype, idtype=idtype, device=device, n_steps=n_steps)  # Diffusion model
-        print("Net and generator created.")
-        print("Training of the model...")
         train(generative_model=generator, **train_kwargs)
-        print("Model trained.")
-        print("Generation of the points via the backward process...")
         x_gen = generator.sample(n_samples=n_test_samples)
-        print("Points generated.")
 
         # Evaluate the model
         w_dist = sliced_wasserstein(x_ref, x_gen)
-        print(f"[INFO] Eval {model.__name__} | Wasserstein-dist={w_dist:.2e}")
+        kl_plot_file = kl_plots_dir / f"kl_n_samples_{n_samples}.pdf"
+        kl_div = utils.KL_divergence(
+            x_ref.detach().cpu().numpy(),
+            x_gen.detach().cpu().numpy(),
+            bins=8,
+            plot=args.plot_kl,
+            output_file=kl_plot_file,
+        )
+        print(f"[INFO] Eval {model.__name__} | Wasserstein-dist={w_dist:.2e} | KL-div={kl_div:.4f}")
 
 
         # --- IMMEDIATE APPEND SAVE ---
         with open(results_file, "a") as f:
-            f.write(f"{n_samples},{w_dist}\n")
+            f.write(f"{n_samples},{w_dist},{kl_div}\n")
         print(f"[INFO] Data saved to {results_file}")
 
         del net, generator, x_train, x_ref, x_gen

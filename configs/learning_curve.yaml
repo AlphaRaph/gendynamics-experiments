@@ -1,0 +1,22 @@
+seed: 42
+data: checker
+model: GaussianFlowDDPM
+dim: 2
+
+# Data splits
+start: 5000
+stop: 50000
+step: 5000
+n_test_samples: 10000
+
+# Model & training
+n_steps: 512
+batch_size: 1024
+n_epochs: 256
+lr: 0.0005
+width: 128
+depth: 4
+num_workers: 0
+
+# Evaluation
+kl_bins: 8
